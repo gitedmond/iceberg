@@ -19,6 +19,7 @@
 package org.apache.iceberg;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.apache.iceberg.exceptions.ValidationException;
@@ -331,7 +332,31 @@ class BaseUpdatePartitionSpec implements UpdatePartitionSpec {
       builder.add(newField.sourceId(), newField.fieldId(), newField.name(), newField.transform());
     }
 
-    return builder.build();
+    PartitionSpec newSpec = builder.build();
+    checkNoCaseInsensitiveNameConflicts(newSpec);
+    return newSpec;
+  }
+
+  /**
+   * Engines that resolve names case-insensitively build a lower-case index over the partition
+   * struct, which fails when two partition names differ only in case and makes the table
+   * unreadable. Only names added or renamed by this update are checked, so specs that already
+   * contain such a conflict can still be updated, for example to rename one of the fields.
+   */
+  private void checkNoCaseInsensitiveNameConflicts(PartitionSpec newSpec) {
+    Set<String> changedNames = Sets.newHashSet(renames.values());
+    adds.forEach(field -> changedNames.add(field.name()));
+
+    Map<String, String> nameByLowerCaseName = Maps.newHashMap();
+    for (PartitionField field : newSpec.fields()) {
+      String name = field.name();
+      String conflict = nameByLowerCaseName.putIfAbsent(name.toLowerCase(Locale.ROOT), name);
+      Preconditions.checkArgument(
+          conflict == null || !(changedNames.contains(name) || changedNames.contains(conflict)),
+          "Cannot use partition names that differ only in case: %s and %s",
+          conflict,
+          name);
+    }
   }
 
   @Override

@@ -507,6 +507,43 @@ public class TestUpdatePartitionSpec extends TestBase {
   }
 
   @Test
+  public void testAddNameDifferingOnlyInCase() {
+    assertThatThrownBy(
+            () ->
+                new BaseUpdatePartitionSpec(formatVersion, PARTITIONED)
+                    .addField("SHARD", ref("data"))
+                    .apply())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot use partition names that differ only in case: shard and SHARD");
+  }
+
+  @Test
+  public void testRenameToNameDifferingOnlyInCase() {
+    assertThatThrownBy(
+            () ->
+                new BaseUpdatePartitionSpec(formatVersion, PARTITIONED)
+                    .renameField("shard", "CATEGORY")
+                    .apply())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Cannot use partition names that differ only in case: category and CATEGORY");
+  }
+
+  @Test
+  public void testRenameResolvesExistingCaseConflict() {
+    PartitionSpec conflicting =
+        PartitionSpec.builderFor(SCHEMA).identity("category").bucket("id", 16, "Category").build();
+
+    PartitionSpec updated =
+        new BaseUpdatePartitionSpec(formatVersion, conflicting)
+            .renameField("Category", "shard")
+            .apply();
+
+    assertThat(updated.fields())
+        .extracting(PartitionField::name)
+        .containsExactly("category", "shard");
+  }
+
+  @Test
   public void testAddDuplicateByRef() {
     assertThatThrownBy(
             () -> new BaseUpdatePartitionSpec(formatVersion, PARTITIONED).addField(ref("category")))
